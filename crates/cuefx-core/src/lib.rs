@@ -129,6 +129,28 @@ mod tests {
                 start_hz: 440.0,
                 grit: 0.4,
             },
+            FxKind::ClockTick {
+                bpm: 120.0,
+                warmth: 0.5,
+            },
+            FxKind::TypeBurst {
+                keys_per_sec: 10.0,
+                clickiness: 0.6,
+            },
+            FxKind::ZoomSwipe {
+                start_hz: 380.0,
+                end_hz: 1900.0,
+                focus: 0.6,
+            },
+            FxKind::Buzzer {
+                positive: true,
+                root_hz: 880.0,
+            },
+            FxKind::Buzzer {
+                positive: false,
+                root_hz: 440.0,
+            },
+            FxKind::PaperSwish { crispness: 0.6 },
         ]
     }
 

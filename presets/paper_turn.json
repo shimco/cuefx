@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "name": "Paper Page Turn",
+  "description": "Crisp organic paper swish for document reveals and essay transitions.",
+  "seed": 1313,
+  "duration_ms": 420.0,
+  "peak_db": -2.0,
+  "space": 0.12,
+  "fx": {
+    "type": "paper_swish",
+    "crispness": 0.6
+  }
+}

@@ -152,6 +152,41 @@ pub enum FxKind {
         #[serde(default = "default_half")]
         grit: f32,
     },
+    /// Suspense countdown / clock ticking sequence.
+    ClockTick {
+        #[serde(default = "default_tick_bpm")]
+        bpm: f32,
+        #[serde(default = "default_half")]
+        warmth: f32,
+    },
+    /// Humanized mechanical keyboard typing burst for captions and tech videos.
+    TypeBurst {
+        #[serde(default = "default_keys_per_sec")]
+        keys_per_sec: f32,
+        #[serde(default = "default_half")]
+        clickiness: f32,
+    },
+    /// Tight lens/camera zoom or pan swipe.
+    ZoomSwipe {
+        #[serde(default = "default_zoom_start")]
+        start_hz: f32,
+        #[serde(default = "default_zoom_end")]
+        end_hz: f32,
+        #[serde(default = "default_half")]
+        focus: f32,
+    },
+    /// Crisp game-show / callout cue (`positive: true` = ding/correct, `false` = low buzz).
+    Buzzer {
+        #[serde(default = "default_true")]
+        positive: bool,
+        #[serde(default = "default_chime_hz")]
+        root_hz: f32,
+    },
+    /// Crisp organic paper-turn / document slide foley.
+    PaperSwish {
+        #[serde(default = "default_half")]
+        crispness: f32,
+    },
 }
 
 fn default_whoosh_peak() -> f32 {
@@ -189,6 +224,21 @@ fn default_click_hz() -> f32 {
 }
 fn default_chime_hz() -> f32 {
     880.0
+}
+fn default_tick_bpm() -> f32 {
+    120.0
+}
+fn default_keys_per_sec() -> f32 {
+    9.5
+}
+fn default_zoom_start() -> f32 {
+    380.0
+}
+fn default_zoom_end() -> f32 {
+    1900.0
+}
+fn default_true() -> bool {
+    true
 }
 
 impl Default for CuePreset {

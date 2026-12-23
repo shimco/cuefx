@@ -98,7 +98,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "render_cue",
-            "description": "Render a single transition or micro-SFX cue deterministically to WAV.",
+            "description": "Render one or more variations of a transition or micro-SFX cue deterministically to WAV. Supports exact duration_ms OR tempo-sync bpm + bars.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -106,6 +106,9 @@ fn tool_definitions() -> Value {
                     "preset": { "type": "object" },
                     "output_path": { "type": "string" },
                     "duration_ms": { "type": "number" },
+                    "bpm": { "type": "number" },
+                    "bars": { "type": "number" },
+                    "variations": { "type": "integer", "description": "Number of uniquely seeded takes (default: 1)" },
                     "sample_rate": { "type": "integer" },
                     "seed": { "type": "integer" },
                     "bit_depth": { "type": "string", "enum": ["16", "24", "32f"] }
@@ -209,29 +212,66 @@ fn tool_render_cue(args: &Value) -> Result<Value, String> {
     } else {
         return Err("provide either 'preset_path' or 'preset'".to_string());
     };
-    let duration_ms = args.get("duration_ms").and_then(Value::as_f64);
+    let duration_ms = match (
+        args.get("bpm").and_then(Value::as_f64),
+        args.get("bars").and_then(Value::as_f64),
+    ) {
+        (Some(b), Some(n)) if b > 0.0 && n > 0.0 => Some((60_000.0 / b) * 4.0 * n),
+        _ => args.get("duration_ms").and_then(Value::as_f64),
+    };
+    let variations = args
+        .get("variations")
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .clamp(1, 32) as u32;
     let sr_u64 = args
         .get("sample_rate")
         .and_then(Value::as_u64)
         .unwrap_or(48_000);
     let sr = u32::try_from(sr_u64).map_err(|_| format!("invalid sample_rate {sr_u64}"))?;
-    let seed = args.get("seed").and_then(Value::as_u64);
+    let base_seed = args
+        .get("seed")
+        .and_then(Value::as_u64)
+        .unwrap_or(preset.seed);
     let bit_depth = parse_bit_depth(args)?;
-    let (buf, stats) = render_cue(&preset, sr, duration_ms, seed)?;
-    write_wav(Path::new(output_str), &buf, sr, bit_depth)?;
-    serde_json::to_value(RenderReport {
-        preset: label,
-        preset_name: preset.name,
-        output: output_str.to_string(),
-        bit_depth: bit_depth.as_label().to_string(),
-        sample_rate: stats.sample_rate,
-        frames: stats.frames,
-        duration_ms: stats.duration_ms,
-        peak_offset_ms: stats.peak_offset_ms,
-        peak_db: stats.peak_db,
-        seed: stats.seed,
-    })
-    .map_err(|e| format!("serialize error: {e}"))
+    let out_base = Path::new(output_str);
+
+    let mut reports = Vec::with_capacity(variations as usize);
+    for v in 0..variations {
+        let out_path = if variations == 1 {
+            out_base.to_path_buf()
+        } else {
+            let stem = out_base
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("cue");
+            let ext = out_base
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("wav");
+            out_base.with_file_name(format!("{stem}_v{}.{ext}", v + 1))
+        };
+        let cur_seed = base_seed.wrapping_add(v as u64 * 1009);
+        let (buf, stats) = render_cue(&preset, sr, duration_ms, Some(cur_seed))?;
+        write_wav(&out_path, &buf, sr, bit_depth)?;
+        reports.push(RenderReport {
+            preset: label.clone(),
+            preset_name: preset.name.clone(),
+            output: out_path.display().to_string(),
+            bit_depth: bit_depth.as_label().to_string(),
+            sample_rate: stats.sample_rate,
+            frames: stats.frames,
+            duration_ms: stats.duration_ms,
+            peak_offset_ms: stats.peak_offset_ms,
+            peak_db: stats.peak_db,
+            seed: stats.seed,
+        });
+    }
+    if reports.len() == 1 {
+        serde_json::to_value(&reports[0]).map_err(|e| format!("serialize error: {e}"))
+    } else {
+        serde_json::to_value(&reports).map_err(|e| format!("serialize error: {e}"))
+    }
 }
 
 fn tool_render_timeline(args: &Value) -> Result<Value, String> {

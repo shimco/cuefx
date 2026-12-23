@@ -28,7 +28,11 @@ pub fn peak_fraction(fx: &FxKind) -> f64 {
         | FxKind::Chime { .. }
         | FxKind::Shutter { .. }
         | FxKind::Glitch { .. }
-        | FxKind::TapeStop { .. } => 0.0,
+        | FxKind::TapeStop { .. }
+        | FxKind::ClockTick { .. }
+        | FxKind::TypeBurst { .. }
+        | FxKind::Buzzer { .. } => 0.0,
+        FxKind::ZoomSwipe { .. } | FxKind::PaperSwish { .. } => 0.35,
     }
 }
 
@@ -68,6 +72,12 @@ pub fn render_cue(
     let mut glitch_hold_l = 0.0_f32;
     let mut glitch_hold_r = 0.0_f32;
     let mut glitch_counter = 0_usize;
+    let mut next_key_frame = (sr * 0.02) as usize;
+    let mut key_env = 0.0_f32;
+    let mut key_freq = 2200.0_f32;
+    let mut key_pan = 0.0_f32;
+    let mut last_tick_idx = usize::MAX;
+    let mut tick_env = 0.0_f32;
 
     for i in 0..frames {
         let u = if frames > 1 {
@@ -277,6 +287,100 @@ pub fn render_cue(
                 let s = (phase * TAU).sin() + (phase * TAU * 2.0).sin() * 0.3 * grit;
                 let out_s = (s * (1.0 + grit)).tanh() * env;
                 (out_s, out_s)
+            }
+            FxKind::ClockTick { bpm, warmth } => {
+                let beat_sec = 60.0 / bpm.clamp(30.0, 300.0);
+                let tick_idx = (t_sec / beat_sec) as usize;
+                if tick_idx != last_tick_idx {
+                    last_tick_idx = tick_idx;
+                    tick_env = if tick_idx.is_multiple_of(2) {
+                        1.0
+                    } else {
+                        0.72
+                    };
+                }
+                let tick_hz = if tick_idx.is_multiple_of(2) {
+                    1850.0 - 500.0 * warmth
+                } else {
+                    1480.0 - 400.0 * warmth
+                };
+                svf_l.set_params(sr, tick_hz, 5.5);
+                let (_, bp, _) = svf_l.process(rng.next_bipolar());
+                let s = bp * tick_env * 2.0;
+                tick_env *= (-1.0 / (0.008 * sr)).exp();
+                (s, s * 0.96)
+            }
+            FxKind::TypeBurst {
+                keys_per_sec,
+                clickiness,
+            } => {
+                if i >= next_key_frame {
+                    key_env = 0.65 + 0.35 * rng.next_f32();
+                    key_freq = 1600.0 + 1800.0 * rng.next_f32();
+                    key_pan = rng.next_bipolar() * 0.35;
+                    let base_gap = sr / keys_per_sec.clamp(2.0, 22.0);
+                    let jitter = 0.6 + 0.85 * rng.next_f32();
+                    next_key_frame = i + (base_gap * jitter) as usize;
+                }
+                let q = 1.8 + 4.0 * clickiness;
+                svf_l.set_params(sr, key_freq, q);
+                let (_, bp, _) = svf_l.process(rng.next_bipolar());
+                let (gl, gr) = pan_gains(key_pan);
+                let s = bp * key_env * 2.0;
+                key_env *= (-1.0 / (0.006 * sr)).exp();
+                (s * gl, s * gr)
+            }
+            FxKind::ZoomSwipe {
+                start_hz,
+                end_hz,
+                focus,
+            } => {
+                let shape = (u * std::f32::consts::PI)
+                    .sin()
+                    .max(0.0)
+                    .powf(1.5 + 1.8 * focus);
+                let fc = exp_interp(start_hz, end_hz, u);
+                let q = 1.8 + 3.2 * focus;
+                svf_l.set_params(sr, fc, q);
+                svf_r.set_params(sr, fc * 1.03, q);
+                let (_, bl, _) = svf_l.process(nl);
+                let (_, br, _) = svf_r.process(nr);
+                (bl * shape * 2.2, br * shape * 2.2)
+            }
+            FxKind::Buzzer { positive, root_hz } => {
+                let atk = (t_sec / 0.004).min(1.0);
+                if positive {
+                    // Clean two-note upward fifth chime (root -> 1.5x root).
+                    let hz = if u < 0.32 { root_hz } else { root_hz * 1.5 };
+                    let note_env = if u < 0.32 {
+                        (1.0 - u / 0.32).powf(0.5)
+                    } else {
+                        ((1.0 - u) / 0.68).max(0.0).powf(1.4)
+                    };
+                    phase = (phase + hz / sr) % 1.0;
+                    let s =
+                        ((phase * TAU).sin() + (phase * TAU * 2.0).sin() * 0.2) * atk * note_env;
+                    (s, s)
+                } else {
+                    // Low flat two-pulse buzz.
+                    let pulse = if (0.42..0.52).contains(&u) { 0.1 } else { 1.0 };
+                    let env = atk * (1.0 - u).max(0.0).powf(0.9) * pulse;
+                    let hz = root_hz * 0.28;
+                    phase = (phase + hz / sr) % 1.0;
+                    let saw = phase * 2.0 - 1.0;
+                    let s = (saw * 1.4).tanh() * env;
+                    (s, s)
+                }
+            }
+            FxKind::PaperSwish { crispness } => {
+                let atk = (u / 0.22).min(1.0);
+                let env = atk * (1.0 - u).max(0.0).powf(1.3);
+                let fc = exp_interp(1200.0, 4200.0 + 3600.0 * crispness, u);
+                svf_l.set_params(sr, fc, 1.1 + 1.2 * crispness);
+                svf_r.set_params(sr, fc * 1.08, 1.1 + 1.2 * crispness);
+                let (_, _, hp_l) = svf_l.process(nl);
+                let (_, _, hp_r) = svf_r.process(nr);
+                (hp_l * env * 1.4, hp_r * env * 1.4)
             }
         };
 

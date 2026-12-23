@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "name": "Mechanical Typing Burst",
+  "description": "Humanized keyboard typing burst for captions, code demos, and tutorials.",
+  "seed": 1111,
+  "duration_ms": 1400.0,
+  "peak_db": -3.0,
+  "space": 0.08,
+  "fx": {
+    "type": "type_burst",
+    "keys_per_sec": 10.5,
+    "clickiness": 0.65
+  }
+}

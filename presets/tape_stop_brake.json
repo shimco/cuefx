@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "name": "Tape Stop Brake",
+  "description": "Analog pitch-down brake for sudden pauses and punchlines.",
+  "seed": 1717,
+  "duration_ms": 650.0,
+  "peak_db": -1.5,
+  "space": 0.14,
+  "fx": {
+    "type": "tape_stop",
+    "start_hz": 440.0,
+    "grit": 0.45
+  }
+}

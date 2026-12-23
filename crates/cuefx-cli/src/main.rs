@@ -29,6 +29,15 @@ enum Commands {
         output: PathBuf,
         #[arg(long)]
         duration_ms: Option<f64>,
+        /// Compute exact duration from tempo (pairs with --bars).
+        #[arg(long)]
+        bpm: Option<f64>,
+        /// Number of 4/4 bars when using --bpm (e.g. 0.5, 1, 2, 4).
+        #[arg(long)]
+        bars: Option<f64>,
+        /// Generate N uniquely seeded variations (appends _v1, _v2, ...).
+        #[arg(long, default_value_t = 1)]
+        variations: u32,
         #[arg(long, default_value_t = 48_000)]
         sample_rate: u32,
         #[arg(long)]
@@ -181,43 +190,76 @@ fn run() -> Result<(), String> {
             preset: preset_path,
             output,
             duration_ms,
+            bpm,
+            bars,
+            variations,
             sample_rate,
             seed,
             bit_depth,
             json,
         } => {
             let preset = CuePreset::load_json(&preset_path)?;
-            let (buf, stats) = render_cue(&preset, sample_rate, duration_ms, seed)?;
-            write_wav(&output, &buf, sample_rate, bit_depth)?;
-            let report = RenderReport {
-                preset: preset_path.display().to_string(),
-                preset_name: preset.name,
-                output: output.display().to_string(),
-                bit_depth: bit_depth.as_label().to_string(),
-                sample_rate: stats.sample_rate,
-                frames: stats.frames,
-                duration_ms: stats.duration_ms,
-                peak_offset_ms: stats.peak_offset_ms,
-                peak_db: stats.peak_db,
-                seed: stats.seed,
+            let computed_ms = match (bpm, bars) {
+                (Some(b), Some(n)) if b > 0.0 && n > 0.0 => Some((60_000.0 / b) * 4.0 * n),
+                (Some(_), None) | (None, Some(_)) => {
+                    return Err("specify both --bpm and --bars together".to_string());
+                }
+                _ => duration_ms,
             };
+            let count = variations.max(1);
+            let base_seed = seed.unwrap_or(preset.seed);
+            let mut reports = Vec::with_capacity(count as usize);
+
+            for v in 0..count {
+                let out_path = if count == 1 {
+                    output.clone()
+                } else {
+                    let stem = output.file_stem().and_then(|s| s.to_str()).unwrap_or("cue");
+                    let ext = output.extension().and_then(|s| s.to_str()).unwrap_or("wav");
+                    output.with_file_name(format!("{stem}_v{}.{ext}", v + 1))
+                };
+                let cur_seed = base_seed.wrapping_add(v as u64 * 1009);
+                let (buf, stats) = render_cue(&preset, sample_rate, computed_ms, Some(cur_seed))?;
+                write_wav(&out_path, &buf, sample_rate, bit_depth)?;
+                reports.push(RenderReport {
+                    preset: preset_path.display().to_string(),
+                    preset_name: preset.name.clone(),
+                    output: out_path.display().to_string(),
+                    bit_depth: bit_depth.as_label().to_string(),
+                    sample_rate: stats.sample_rate,
+                    frames: stats.frames,
+                    duration_ms: stats.duration_ms,
+                    peak_offset_ms: stats.peak_offset_ms,
+                    peak_db: stats.peak_db,
+                    seed: stats.seed,
+                });
+            }
+
             if json {
+                let payload = if reports.len() == 1 {
+                    serde_json::to_value(&reports[0])
+                } else {
+                    serde_json::to_value(&reports)
+                }
+                .map_err(|e| format!("serialize error: {e}"))?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&report)
+                    serde_json::to_string_pretty(&payload)
                         .map_err(|e| format!("serialize error: {e}"))?
                 );
             } else {
-                println!(
-                    "Rendered '{}' -> {} ({:.0}ms, peak@{:.0}ms, {}, seed={}, peak={:.1} dBFS)",
-                    report.preset_name,
-                    report.output,
-                    report.duration_ms,
-                    report.peak_offset_ms,
-                    report.bit_depth,
-                    report.seed,
-                    report.peak_db
-                );
+                for report in &reports {
+                    println!(
+                        "Rendered '{}' -> {} ({:.0}ms, peak@{:.0}ms, {}, seed={}, peak={:.1} dBFS)",
+                        report.preset_name,
+                        report.output,
+                        report.duration_ms,
+                        report.peak_offset_ms,
+                        report.bit_depth,
+                        report.seed,
+                        report.peak_db
+                    );
+                }
             }
             Ok(())
         }
