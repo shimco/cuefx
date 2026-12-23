@@ -308,7 +308,8 @@ pub fn render_cue(
                 let (_, bp, _) = svf_l.process(rng.next_bipolar());
                 let s = bp * tick_env * 2.0;
                 tick_env *= (-1.0 / (0.008 * sr)).exp();
-                (s, s * 0.96)
+                let end_fade = ((1.0 - u) / 0.015).clamp(0.0, 1.0);
+                (s * end_fade, s * 0.96 * end_fade)
             }
             FxKind::TypeBurst {
                 keys_per_sec,
@@ -328,7 +329,8 @@ pub fn render_cue(
                 let (gl, gr) = pan_gains(key_pan);
                 let s = bp * key_env * 2.0;
                 key_env *= (-1.0 / (0.006 * sr)).exp();
-                (s * gl, s * gr)
+                let end_fade = ((1.0 - u) / 0.015).clamp(0.0, 1.0);
+                (s * gl * end_fade, s * gr * end_fade)
             }
             FxKind::ZoomSwipe {
                 start_hz,

@@ -200,7 +200,12 @@ fn run() -> Result<(), String> {
         } => {
             let preset = CuePreset::load_json(&preset_path)?;
             let computed_ms = match (bpm, bars) {
-                (Some(b), Some(n)) if b > 0.0 && n > 0.0 => Some((60_000.0 / b) * 4.0 * n),
+                (Some(b), Some(n)) if b.is_finite() && b > 0.0 && n.is_finite() && n > 0.0 => {
+                    Some((60_000.0 / b) * 4.0 * n)
+                }
+                (Some(_), Some(_)) => {
+                    return Err("--bpm and --bars must be finite numbers > 0".to_string());
+                }
                 (Some(_), None) | (None, Some(_)) => {
                     return Err("specify both --bpm and --bars together".to_string());
                 }

@@ -309,6 +309,115 @@ impl CuePreset {
         if !self.space.is_finite() || !(0.0..=1.0).contains(&self.space) {
             return Err("space must be in [0.0, 1.0]".to_string());
         }
+        let check = |name: &str, v: f32| -> Result<(), String> {
+            if !v.is_finite() {
+                Err(format!("fx field '{name}' must be finite"))
+            } else {
+                Ok(())
+            }
+        };
+        match self.fx {
+            FxKind::Whoosh {
+                start_hz,
+                peak_hz,
+                end_hz,
+                sharpness,
+                pan_dir,
+            } => {
+                check("start_hz", start_hz)?;
+                check("peak_hz", peak_hz)?;
+                check("end_hz", end_hz)?;
+                check("sharpness", sharpness)?;
+                check("pan_dir", pan_dir)?;
+            }
+            FxKind::Riser {
+                start_hz,
+                end_hz,
+                tonal_mix,
+                root_hz,
+            }
+            | FxKind::Fall {
+                start_hz,
+                end_hz,
+                tonal_mix,
+                root_hz,
+            } => {
+                check("start_hz", start_hz)?;
+                check("end_hz", end_hz)?;
+                check("tonal_mix", tonal_mix)?;
+                check("root_hz", root_hz)?;
+            }
+            FxKind::SubDrop {
+                start_hz,
+                end_hz,
+                drive,
+            } => {
+                check("start_hz", start_hz)?;
+                check("end_hz", end_hz)?;
+                check("drive", drive)?;
+            }
+            FxKind::Impact {
+                sub_hz,
+                punch,
+                brightness,
+            } => {
+                check("sub_hz", sub_hz)?;
+                check("punch", punch)?;
+                check("brightness", brightness)?;
+            }
+            FxKind::Swell {
+                root_hz,
+                brightness,
+                tonal_mix,
+            } => {
+                check("root_hz", root_hz)?;
+                check("brightness", brightness)?;
+                check("tonal_mix", tonal_mix)?;
+            }
+            FxKind::Pop {
+                freq_hz,
+                pitch_rise,
+            } => {
+                check("freq_hz", freq_hz)?;
+                check("pitch_rise", pitch_rise)?;
+            }
+            FxKind::Click { freq_hz, crispness } => {
+                check("freq_hz", freq_hz)?;
+                check("crispness", crispness)?;
+            }
+            FxKind::Chime { freq_hz, shimmer } => {
+                check("freq_hz", freq_hz)?;
+                check("shimmer", shimmer)?;
+            }
+            FxKind::Shutter { weight } => check("weight", weight)?,
+            FxKind::Glitch { intensity } => check("intensity", intensity)?,
+            FxKind::TapeStop { start_hz, grit } => {
+                check("start_hz", start_hz)?;
+                check("grit", grit)?;
+            }
+            FxKind::ClockTick { bpm, warmth } => {
+                check("bpm", bpm)?;
+                check("warmth", warmth)?;
+            }
+            FxKind::TypeBurst {
+                keys_per_sec,
+                clickiness,
+            } => {
+                check("keys_per_sec", keys_per_sec)?;
+                check("clickiness", clickiness)?;
+            }
+            FxKind::ZoomSwipe {
+                start_hz,
+                end_hz,
+                focus,
+            } => {
+                check("start_hz", start_hz)?;
+                check("end_hz", end_hz)?;
+                check("focus", focus)?;
+            }
+            FxKind::Buzzer { root_hz, .. } => check("root_hz", root_hz)?,
+            FxKind::PaperSwish { crispness } => check("crispness", crispness)?,
+        }
         Ok(())
     }
 }
