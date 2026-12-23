@@ -70,6 +70,8 @@ cargo build --release
 
 Tools: `list_presets`, `render_cue` (supports `duration_ms`, `bpm` + `bars`, `variations`), `render_timeline`.
 
+See [docs/architecture.md](docs/architecture.md) for the DSP design and [skills/cuefx/SKILL.md](skills/cuefx/SKILL.md) for AI agent usage instructions.
+
 ## Development
 
 ```bash
