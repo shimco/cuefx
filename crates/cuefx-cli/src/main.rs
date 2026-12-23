@@ -73,9 +73,9 @@ enum PresetCommands {
     Show {
         path: PathBuf,
     },
+    /// List preset JSON files in a directory (auto-detects Homebrew pkgshare when omitted).
     List {
-        #[arg(default_value = "presets")]
-        dir: PathBuf,
+        dir: Option<PathBuf>,
     },
 }
 
@@ -181,6 +181,25 @@ pub(crate) fn write_wav(
     writer
         .finalize()
         .map_err(|e| format!("failed to finalize WAV: {e}"))
+}
+
+pub(crate) fn default_presets_dir() -> PathBuf {
+    let local = PathBuf::from("presets");
+    if local.is_dir() {
+        return local;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(share) = exe
+            .parent()
+            .and_then(Path::parent)
+            .map(|p| p.join("share/cuefx/presets"))
+        {
+            if share.is_dir() {
+                return share;
+            }
+        }
+    }
+    local
 }
 
 fn run() -> Result<(), String> {
@@ -320,6 +339,7 @@ fn run() -> Result<(), String> {
                 Ok(())
             }
             PresetCommands::List { dir } => {
+                let dir = dir.unwrap_or_else(default_presets_dir);
                 let mut entries: Vec<PathBuf> = fs::read_dir(&dir)
                     .map_err(|e| format!("failed to read {}: {e}", dir.display()))?
                     .filter_map(|e| e.ok().map(|entry| entry.path()))
