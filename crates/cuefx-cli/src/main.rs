@@ -183,6 +183,15 @@ pub(crate) fn write_wav(
         .map_err(|e| format!("failed to finalize WAV: {e}"))
 }
 
+pub(crate) fn variation_path(base: &Path, index: u32, count: u32) -> PathBuf {
+    if count <= 1 {
+        return base.to_path_buf();
+    }
+    let stem = base.file_stem().and_then(|s| s.to_str()).unwrap_or("cue");
+    let ext = base.extension().and_then(|s| s.to_str()).unwrap_or("wav");
+    base.with_file_name(format!("{stem}_v{}.{ext}", index + 1))
+}
+
 pub(crate) fn default_presets_dir() -> PathBuf {
     let local = PathBuf::from("presets");
     if local.is_dir() {
@@ -235,13 +244,7 @@ fn run() -> Result<(), String> {
             let mut reports = Vec::with_capacity(count as usize);
 
             for v in 0..count {
-                let out_path = if count == 1 {
-                    output.clone()
-                } else {
-                    let stem = output.file_stem().and_then(|s| s.to_str()).unwrap_or("cue");
-                    let ext = output.extension().and_then(|s| s.to_str()).unwrap_or("wav");
-                    output.with_file_name(format!("{stem}_v{}.{ext}", v + 1))
-                };
+                let out_path = variation_path(&output, v, count);
                 let cur_seed = base_seed.wrapping_add(v as u64 * 1009);
                 let (buf, stats) = render_cue(&preset, sample_rate, computed_ms, Some(cur_seed))?;
                 write_wav(&out_path, &buf, sample_rate, bit_depth)?;

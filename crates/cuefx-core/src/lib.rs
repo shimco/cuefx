@@ -155,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn all_12_fx_render_cleanly_normalized_and_deterministic() {
+    fn all_fx_render_cleanly_normalized_and_deterministic() {
         for fx in all_fx() {
             let preset = CuePreset {
                 name: "Test".to_string(),

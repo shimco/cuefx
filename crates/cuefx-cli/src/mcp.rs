@@ -243,19 +243,7 @@ fn tool_render_cue(args: &Value) -> Result<Value, String> {
 
     let mut reports = Vec::with_capacity(variations as usize);
     for v in 0..variations {
-        let out_path = if variations == 1 {
-            out_base.to_path_buf()
-        } else {
-            let stem = out_base
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("cue");
-            let ext = out_base
-                .extension()
-                .and_then(|s| s.to_str())
-                .unwrap_or("wav");
-            out_base.with_file_name(format!("{stem}_v{}.{ext}", v + 1))
-        };
+        let out_path = crate::variation_path(out_base, v, variations);
         let cur_seed = base_seed.wrapping_add(v as u64 * 1009);
         let (buf, stats) = render_cue(&preset, sr, duration_ms, Some(cur_seed))?;
         write_wav(&out_path, &buf, sr, bit_depth)?;
