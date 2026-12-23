@@ -1,0 +1,10 @@
+[package]
+name = "cuefx-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure Rust procedural transition & micro-SFX DSP core (zero GUI/OS/plugin deps)."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

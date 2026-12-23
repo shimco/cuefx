@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "name": "Whip Whoosh",
+  "description": "Fast stereo sweeping air whoosh peaking at the center cut.",
+  "seed": 42,
+  "duration_ms": 850.0,
+  "peak_db": -1.0,
+  "space": 0.18,
+  "fx": {
+    "type": "whoosh",
+    "start_hz": 220.0,
+    "peak_hz": 3000.0,
+    "end_hz": 260.0,
+    "sharpness": 0.65,
+    "pan_dir": -1.0
+  }
+}

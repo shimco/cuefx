@@ -1,0 +1,17 @@
+[package]
+name = "cuefx-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Headless CLI and MCP server for cut-accurate cuefx transitions, micro-SFX, and timeline stems."
+
+[[bin]]
+name = "cuefx"
+path = "src/main.rs"
+
+[dependencies]
+cuefx-core = { path = "../cuefx-core" }
+clap.workspace = true
+hound.workspace = true
+serde.workspace = true
+serde_json.workspace = true
