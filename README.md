@@ -42,6 +42,24 @@ Procedural, cut-accurate transitions, micro-SFX, and audio-clip transformer writ
 | | `tape_stop` | Analog tape brake / pitch-down stop |
 | | `scratch` | Snappy DJ vinyl forward-back scratch accent |
 
+## Install
+
+### Homebrew (macOS & Linux)
+
+```bash
+brew install shimco/tap/cuefx
+```
+
+### Linux / Debian (Pre-built Tarball)
+
+```bash
+curl -fsSL https://github.com/shimco/cuefx/releases/latest/download/cuefx_linux_amd64.tar.gz \
+  | tar -xz -C /tmp
+sudo install -m 0755 /tmp/cuefx /usr/local/bin/cuefx
+mkdir -p ~/.local/share/cuefx
+cp -R /tmp/presets ~/.local/share/cuefx/
+```
+
 ## Quick Start
 
 ```bash
