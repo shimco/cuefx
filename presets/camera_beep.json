@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "name": "Camera Autofocus Beep",
+  "description": "Crisp double focus-lock beep for vlog cuts and camera overlays.",
+  "seed": 2407,
+  "duration_ms": 220.0,
+  "peak_db": -2.5,
+  "space": 0.08,
+  "fx": {
+    "type": "camera_beep",
+    "freq_hz": 1980.0,
+    "double": true
+  }
+}

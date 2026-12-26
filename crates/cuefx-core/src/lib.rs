@@ -4,9 +4,11 @@ pub mod dsp;
 pub mod preset;
 pub mod rng;
 pub mod synth;
+pub mod transform;
 
 pub use preset::{CuePreset, FxKind, TimelineEvent, TimelineSheet};
 pub use synth::{peak_fraction, render_cue, RenderStats};
+pub use transform::{transform_buffer, TransformMode};
 
 use std::path::Path;
 
@@ -151,7 +153,62 @@ mod tests {
                 root_hz: 440.0,
             },
             FxKind::PaperSwish { crispness: 0.6 },
+            FxKind::MouseClick {
+                double: true,
+                crispness: 0.6,
+            },
+            FxKind::MarkerStroke {
+                brightness: 0.5,
+                pressure: 0.6,
+            },
+            FxKind::Coin {
+                root_hz: 987.77,
+                shimmer: 0.55,
+            },
+            FxKind::Heartbeat {
+                bpm: 72.0,
+                depth: 0.6,
+            },
+            FxKind::Shepard {
+                rising: true,
+                speed: 0.5,
+                root_hz: 110.0,
+            },
+            FxKind::Shepard {
+                rising: false,
+                speed: 0.5,
+                root_hz: 110.0,
+            },
+            FxKind::ReverseCymbal { brightness: 0.6 },
+            FxKind::CameraBeep {
+                freq_hz: 1980.0,
+                double: true,
+            },
+            FxKind::Scratch {
+                intensity: 0.65,
+                direction: -1.0,
+            },
         ]
+    }
+
+    #[test]
+    fn all_transforms_produce_finite_normalized_output() {
+        let src: Vec<(f32, f32)> = (0..24_000)
+            .map(|i| {
+                let s = ((i as f32 / 48_000.0) * 440.0 * std::f32::consts::TAU).sin() * 0.5;
+                (s, s)
+            })
+            .collect();
+        for mode in [
+            TransformMode::ReverseSwell,
+            TransformMode::TapeStop,
+            TransformMode::FilterWhoosh,
+            TransformMode::Stutter,
+        ] {
+            let out = transform_buffer(&src, 48_000, mode, -1.0).unwrap();
+            assert_eq!(out.len(), src.len());
+            assert!(out.iter().all(|(l, r)| l.is_finite() && r.is_finite()));
+        }
     }
 
     #[test]

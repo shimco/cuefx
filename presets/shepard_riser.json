@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "name": "Shepard Riser",
+  "description": "Endless hypnotic rising pitch-sweep illusion for dramatic build-ups.",
+  "seed": 2205,
+  "duration_ms": 4000.0,
+  "peak_db": -1.5,
+  "space": 0.28,
+  "fx": {
+    "type": "shepard",
+    "rising": true,
+    "speed": 0.45,
+    "root_hz": 110.0
+  }
+}

@@ -3,10 +3,13 @@
 mod mcp;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use cuefx_core::{render_cue, render_timeline, CuePreset, TimelineSheet};
-use hound::{SampleFormat, WavSpec, WavWriter};
+use cuefx_core::{
+    render_cue, render_timeline, transform_buffer, CuePreset, TimelineSheet, TransformMode,
+};
+use hound::{SampleFormat, WavReader, WavSpec, WavWriter};
 use serde::Serialize;
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -51,6 +54,19 @@ enum Commands {
     Timeline {
         sheet: PathBuf,
         output: PathBuf,
+        #[arg(long, value_enum, default_value_t = BitDepth::Int24)]
+        bit_depth: BitDepth,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Transform an existing WAV clip into a custom transition/SFX.
+    Transform {
+        input: PathBuf,
+        output: PathBuf,
+        #[arg(long, value_enum)]
+        mode: TransformArg,
+        #[arg(long, default_value_t = -1.0)]
+        peak_db: f32,
         #[arg(long, value_enum, default_value_t = BitDepth::Int24)]
         bit_depth: BitDepth,
         #[arg(long)]
@@ -111,6 +127,73 @@ pub(crate) struct RenderReport {
     pub(crate) peak_offset_ms: f64,
     pub(crate) peak_db: f32,
     pub(crate) seed: u64,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub(crate) enum TransformArg {
+    ReverseSwell,
+    TapeStop,
+    FilterWhoosh,
+    Stutter,
+}
+
+impl From<TransformArg> for TransformMode {
+    fn from(m: TransformArg) -> Self {
+        match m {
+            TransformArg::ReverseSwell => TransformMode::ReverseSwell,
+            TransformArg::TapeStop => TransformMode::TapeStop,
+            TransformArg::FilterWhoosh => TransformMode::FilterWhoosh,
+            TransformArg::Stutter => TransformMode::Stutter,
+        }
+    }
+}
+
+pub(crate) fn read_wav_stereo(path: &Path) -> Result<(Vec<(f32, f32)>, u32), String> {
+    let mut reader =
+        WavReader::open(path).map_err(|e| format!("failed to open WAV {}: {e}", path.display()))?;
+    let spec = reader.spec();
+    let channels = spec.channels as usize;
+    if channels == 0 || channels > 2 {
+        return Err(format!(
+            "unsupported channel count: {channels} (expected mono or stereo)"
+        ));
+    }
+    let samples: Vec<f32> = match spec.sample_format {
+        SampleFormat::Float => reader
+            .samples::<f32>()
+            .map(|s| s.map_err(|e| format!("read error: {e}")))
+            .collect::<Result<_, _>>()?,
+        SampleFormat::Int => {
+            let max_val = (1_i64 << (spec.bits_per_sample - 1)) as f32;
+            reader
+                .samples::<i32>()
+                .map(|s| {
+                    s.map(|v| v as f32 / max_val)
+                        .map_err(|e| format!("read error: {e}"))
+                })
+                .collect::<Result<_, _>>()?
+        }
+    };
+    let mut stereo = Vec::with_capacity(samples.len() / channels);
+    if channels == 1 {
+        for s in samples {
+            stereo.push((s, s));
+        }
+    } else {
+        for &[l, r] in samples.as_chunks::<2>().0 {
+            stereo.push((l, r));
+        }
+    }
+    Ok((stereo, spec.sample_rate))
+}
+
+fn print_line_safe(line: &str) -> Result<(), String> {
+    let mut out = io::stdout().lock();
+    match writeln!(out, "{line}") {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Err(e) => Err(format!("stdout error: {e}")),
+    }
 }
 
 pub(crate) fn write_wav(
@@ -326,6 +409,41 @@ fn run() -> Result<(), String> {
             }
             Ok(())
         }
+        Commands::Transform {
+            input,
+            output,
+            mode,
+            peak_db,
+            bit_depth,
+            json,
+        } => {
+            let (src, sr) = read_wav_stereo(&input)?;
+            let transformed = transform_buffer(&src, sr, mode.into(), peak_db)?;
+            write_wav(&output, &transformed, sr, bit_depth)?;
+            let dur_ms = transformed.len() as f64 / sr as f64 * 1000.0;
+            if json {
+                let s = serde_json::to_string_pretty(&serde_json::json!({
+                    "input": input.display().to_string(),
+                    "output": output.display().to_string(),
+                    "sample_rate": sr,
+                    "frames": transformed.len(),
+                    "duration_ms": dur_ms,
+                    "peak_db": peak_db
+                }))
+                .map_err(|e| format!("serialize error: {e}"))?;
+                print_line_safe(&s)?;
+            } else {
+                print_line_safe(&format!(
+                    "Transformed {} -> {} ({:.0}ms, {} Hz, peak={:.1} dBFS)",
+                    input.display(),
+                    output.display(),
+                    dur_ms,
+                    sr,
+                    peak_db
+                ))?;
+            }
+            Ok(())
+        }
         Commands::Preset { action } => match action {
             PresetCommands::Init { path } => {
                 CuePreset::default().save_json(&path)?;
@@ -352,18 +470,20 @@ fn run() -> Result<(), String> {
                 for path in entries {
                     match CuePreset::load_json(&path) {
                         Ok(p) => {
-                            println!(
+                            print_line_safe(&format!(
                                 "{}  —  {} ({:.0}ms, seed={})",
                                 path.display(),
                                 p.name,
                                 p.duration_ms,
                                 p.seed
-                            );
+                            ))?;
                             if !p.description.is_empty() {
-                                println!("    {}", p.description);
+                                print_line_safe(&format!("    {}", p.description))?;
                             }
                         }
-                        Err(err) => println!("{}  —  [INVALID: {err}]", path.display()),
+                        Err(err) => {
+                            print_line_safe(&format!("{}  —  [INVALID: {err}]", path.display()))?;
+                        }
                     }
                 }
                 Ok(())

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "name": "Coin Sparkle (B5)",
+  "description": "Bright upward two-note chime for revenue, wins, and metric pop-ups.",
+  "seed": 2003,
+  "duration_ms": 520.0,
+  "peak_db": -2.0,
+  "space": 0.25,
+  "fx": {
+    "type": "coin",
+    "root_hz": 987.77,
+    "shimmer": 0.55
+  }
+}

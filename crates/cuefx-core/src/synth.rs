@@ -19,7 +19,10 @@ pub struct RenderStats {
 pub fn peak_fraction(fx: &FxKind) -> f64 {
     match fx {
         FxKind::Whoosh { .. } => 0.5,
-        FxKind::Riser { .. } | FxKind::Swell { .. } => 0.98,
+        FxKind::Riser { .. }
+        | FxKind::Swell { .. }
+        | FxKind::ReverseCymbal { .. }
+        | FxKind::Shepard { rising: true, .. } => 0.98,
         FxKind::Fall { .. }
         | FxKind::SubDrop { .. }
         | FxKind::Impact { .. }
@@ -31,8 +34,16 @@ pub fn peak_fraction(fx: &FxKind) -> f64 {
         | FxKind::TapeStop { .. }
         | FxKind::ClockTick { .. }
         | FxKind::TypeBurst { .. }
-        | FxKind::Buzzer { .. } => 0.0,
-        FxKind::ZoomSwipe { .. } | FxKind::PaperSwish { .. } => 0.35,
+        | FxKind::Buzzer { .. }
+        | FxKind::MouseClick { .. }
+        | FxKind::Coin { .. }
+        | FxKind::Heartbeat { .. }
+        | FxKind::CameraBeep { .. }
+        | FxKind::Shepard { rising: false, .. } => 0.0,
+        FxKind::ZoomSwipe { .. }
+        | FxKind::PaperSwish { .. }
+        | FxKind::MarkerStroke { .. }
+        | FxKind::Scratch { .. } => 0.35,
     }
 }
 
@@ -383,6 +394,151 @@ pub fn render_cue(
                 let (_, _, hp_l) = svf_l.process(nl);
                 let (_, _, hp_r) = svf_r.process(nr);
                 (hp_l * env * 1.4, hp_r * env * 1.4)
+            }
+            FxKind::MouseClick { double, crispness } => {
+                let click_env = |dt: f32| {
+                    if dt < 0.0 {
+                        0.0
+                    } else {
+                        let atk = (dt / 0.0005).min(1.0);
+                        atk * (-dt * 320.0).exp()
+                    }
+                };
+                let e1 = click_env(t_sec);
+                let e2 = if double {
+                    click_env(t_sec - 0.115) * 0.9
+                } else {
+                    0.0
+                };
+                // Subtle mechanical release click ~18ms after press.
+                let r1 = click_env(t_sec - 0.018) * 0.45;
+                let fc = 2600.0 + 2200.0 * crispness;
+                svf_l.set_params(sr, fc, 3.2);
+                let (_, bp, _) = svf_l.process(rng.next_bipolar());
+                let s = bp * (e1 + r1 + e2) * 2.2;
+                (s, s)
+            }
+            FxKind::MarkerStroke {
+                brightness,
+                pressure,
+            } => {
+                let atk = (u / 0.08).min(1.0);
+                let rel = ((1.0 - u) / 0.18).clamp(0.0, 1.0);
+                let env = atk * rel * (0.85 + 0.15 * (u * 28.0).sin());
+                let fc = exp_interp(1400.0, 2800.0 + 3400.0 * brightness, u);
+                svf_l.set_params(sr, fc, 1.8 + 1.8 * pressure);
+                svf_r.set_params(sr, fc * 1.06, 1.8 + 1.8 * pressure);
+                let (_, bl, _) = svf_l.process(nl);
+                let (_, br, _) = svf_r.process(nr);
+                let end_fade = ((1.0 - u) / 0.02).clamp(0.0, 1.0);
+                (bl * env * 2.0 * end_fade, br * env * 2.0 * end_fade)
+            }
+            FxKind::Coin { root_hz, shimmer } => {
+                let atk = (t_sec / 0.002).min(1.0);
+                // Classic bright two-note upward fourth/fifth sparkle (e.g. B5 -> E6).
+                let is_second = u >= 0.22;
+                let hz = if is_second { root_hz * 1.3348 } else { root_hz };
+                let note_t = if is_second {
+                    (u - 0.22) / 0.78
+                } else {
+                    u / 0.22
+                };
+                let env = atk
+                    * if is_second {
+                        (1.0 - note_t).max(0.0).powf(2.0)
+                    } else {
+                        1.0 - note_t * 0.25
+                    };
+                phase = (phase + hz / sr) % 1.0;
+                phase_2 = (phase_2 + (hz * 2.0) / sr) % 1.0;
+                let s = ((phase * TAU).sin() + (phase_2 * TAU).sin() * 0.35 * shimmer) * env;
+                (s, s)
+            }
+            FxKind::Heartbeat { bpm, depth } => {
+                let beat_sec = 60.0 / bpm.clamp(40.0, 180.0);
+                let local = t_sec % beat_sec;
+                let thump = |dt: f32, hz: f32, decay: f32| {
+                    if dt < 0.0 {
+                        0.0
+                    } else {
+                        let atk = (dt / 0.012).min(1.0);
+                        atk * (-dt * decay).exp() * (dt * hz * TAU).sin()
+                    }
+                };
+                // Lub-dub double pulse (~23% of beat interval apart).
+                let lub = thump(local, 54.0 - 12.0 * depth, 14.0);
+                let dub = thump(local - beat_sec * 0.24, 46.0 - 10.0 * depth, 18.0) * 0.72;
+                let end_fade = ((1.0 - u) / 0.03).clamp(0.0, 1.0);
+                let s = ((lub + dub) * 1.4).tanh() * end_fade;
+                (s, s)
+            }
+            FxKind::Shepard {
+                rising,
+                speed,
+                root_hz,
+            } => {
+                // 4 octave-spaced voices with raised-cosine spectral window (endless illusion).
+                let dir = if rising { 1.0 } else { -1.0 };
+                let rate = 0.2 + 1.4 * speed.clamp(0.0, 1.0);
+                let base_shift = t_sec * rate * dir;
+                let mut sum = 0.0_f32;
+                for v in 0..4 {
+                    let frac = (base_shift + v as f32 * 0.25).rem_euclid(1.0);
+                    let win = 0.5 - 0.5 * (frac * TAU).cos();
+                    let hz = root_hz.clamp(40.0, 440.0) * 2.0_f32.powf(frac * 4.0);
+                    sum += win * (t_sec * hz * TAU).sin() * 0.35;
+                }
+                let env = (u / 0.05).min(1.0) * ((1.0 - u) / 0.015).clamp(0.0, 1.0);
+                (sum * env, sum * env)
+            }
+            FxKind::ReverseCymbal { brightness } => {
+                let env = u.powf(3.2);
+                let end_cut = if u > 0.985 { (1.0 - u) / 0.015 } else { 1.0 };
+                // Stacked inharmonic high metallic bands shaped by reverse envelope.
+                let fc = 3600.0 + 4800.0 * brightness;
+                svf_l.set_params(sr, fc, 1.8);
+                svf_r.set_params(sr, fc * 1.13, 1.8);
+                let (_, _, hp_l) = svf_l.process(nl);
+                let (_, _, hp_r) = svf_r.process(nr);
+                let s_l = (hp_l * 1.6 + (t_sec * 5230.0 * TAU).sin() * 0.05) * env * end_cut;
+                let s_r = (hp_r * 1.6 + (t_sec * 6410.0 * TAU).sin() * 0.05) * env * end_cut;
+                (s_l, s_r)
+            }
+            FxKind::CameraBeep { freq_hz, double } => {
+                let beep_env = |dt: f32, dur: f32| {
+                    if dt < 0.0 || dt > dur {
+                        0.0
+                    } else {
+                        let a = (dt / 0.003).min(1.0);
+                        let r = ((dur - dt) / 0.004).min(1.0);
+                        a * r
+                    }
+                };
+                let e = if double {
+                    beep_env(t_sec, 0.065) + beep_env(t_sec - 0.105, 0.075)
+                } else {
+                    beep_env(t_sec, 0.095)
+                };
+                phase = (phase + freq_hz / sr) % 1.0;
+                let s = (phase * TAU).sin() * e;
+                (s, s)
+            }
+            FxKind::Scratch {
+                intensity,
+                direction,
+            } => {
+                // Quick forward-back record-scratch chirp envelope.
+                let shape = (u * std::f32::consts::PI).sin().max(0.0).powf(0.8);
+                let dir = if direction >= 0.0 { 1.0 } else { -1.0 };
+                let chirp = (u * 3.0 * std::f32::consts::PI).sin() * dir;
+                let hz = (420.0 + chirp * (320.0 + 480.0 * intensity)).max(60.0);
+                phase = (phase + hz / sr) % 1.0;
+                let grit_noise = rng.next_bipolar() * 0.18 * intensity;
+                let s = (((phase * TAU).sin() + (phase * TAU * 2.0).sin() * 0.4 + grit_noise)
+                    * (1.0 + intensity))
+                    .tanh()
+                    * shape;
+                (s, s * 0.92)
             }
         };
 

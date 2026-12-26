@@ -2,8 +2,10 @@
 //!
 //! Pairs cleanly with `soundbed mcp`, `soundcraft-cli mcp`, and FilmCraft video pipelines.
 
-use crate::{write_wav, BitDepth, RenderReport};
-use cuefx_core::{render_cue, render_timeline, CuePreset, TimelineSheet};
+use crate::{read_wav_stereo, write_wav, BitDepth, RenderReport};
+use cuefx_core::{
+    render_cue, render_timeline, transform_buffer, CuePreset, TimelineSheet, TransformMode,
+};
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{self, BufRead, Write};
@@ -97,6 +99,42 @@ fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "get_preset",
+            "description": "Load and validate a cuefx .json preset file.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "path": { "type": "string" } },
+                "required": ["path"]
+            }
+        },
+        {
+            "name": "save_preset",
+            "description": "Validate and write a custom cuefx .json preset file.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "preset": { "type": "object" }
+                },
+                "required": ["path", "preset"]
+            }
+        },
+        {
+            "name": "transform_audio",
+            "description": "Transform an existing WAV clip into a custom transition/SFX (reverse_swell, tape_stop, filter_whoosh, stutter).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "input_path": { "type": "string" },
+                    "output_path": { "type": "string" },
+                    "mode": { "type": "string", "enum": ["reverse_swell", "tape_stop", "filter_whoosh", "stutter"] },
+                    "peak_db": { "type": "number" },
+                    "bit_depth": { "type": "string", "enum": ["16", "24", "32f"] }
+                },
+                "required": ["input_path", "output_path", "mode"]
+            }
+        },
+        {
             "name": "render_cue",
             "description": "Render one or more variations of a transition or micro-SFX cue deterministically to WAV. Supports exact duration_ms OR tempo-sync bpm + bars.",
             "inputSchema": {
@@ -158,6 +196,9 @@ fn call_tool(params: &Value) -> Result<Value, String> {
         .unwrap_or_else(|| json!({}));
     let outcome = match name {
         "list_presets" => tool_list_presets(&args),
+        "get_preset" => tool_get_preset(&args),
+        "save_preset" => tool_save_preset(&args),
+        "transform_audio" => tool_transform_audio(&args),
         "render_cue" => tool_render_cue(&args),
         "render_timeline" => tool_render_timeline(&args),
         _ => return Err(format!("unknown tool: {name}")),
@@ -200,6 +241,59 @@ fn tool_list_presets(args: &Value) -> Result<Value, String> {
         })
         .collect();
     Ok(json!({ "presets": items }))
+}
+
+fn tool_get_preset(args: &Value) -> Result<Value, String> {
+    let path = args
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing 'path'".to_string())?;
+    let preset = CuePreset::load_json(Path::new(path))?;
+    serde_json::to_value(preset).map_err(|e| format!("serialize error: {e}"))
+}
+
+fn tool_save_preset(args: &Value) -> Result<Value, String> {
+    let path = args
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing 'path'".to_string())?;
+    let preset_val = args
+        .get("preset")
+        .ok_or_else(|| "missing 'preset'".to_string())?;
+    let preset: CuePreset =
+        serde_json::from_value(preset_val.clone()).map_err(|e| format!("invalid preset: {e}"))?;
+    preset.save_json(Path::new(path))?;
+    Ok(json!({ "saved": path, "name": preset.name, "seed": preset.seed }))
+}
+
+fn tool_transform_audio(args: &Value) -> Result<Value, String> {
+    let input_str = args
+        .get("input_path")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing 'input_path'".to_string())?;
+    let output_str = args
+        .get("output_path")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing 'output_path'".to_string())?;
+    let mode_val = args
+        .get("mode")
+        .ok_or_else(|| "missing 'mode'".to_string())?;
+    let mode: TransformMode =
+        serde_json::from_value(mode_val.clone()).map_err(|e| format!("invalid mode: {e}"))?;
+    let peak_db = args.get("peak_db").and_then(Value::as_f64).unwrap_or(-1.0) as f32;
+    let bit_depth = parse_bit_depth(args)?;
+    let (src, sr) = read_wav_stereo(Path::new(input_str))?;
+    let out = transform_buffer(&src, sr, mode, peak_db)?;
+    write_wav(Path::new(output_str), &out, sr, bit_depth)?;
+    Ok(json!({
+        "input": input_str,
+        "output": output_str,
+        "mode": mode,
+        "sample_rate": sr,
+        "frames": out.len(),
+        "duration_ms": out.len() as f64 / sr as f64 * 1000.0,
+        "peak_db": peak_db
+    }))
 }
 
 fn tool_render_cue(args: &Value) -> Result<Value, String> {
@@ -300,6 +394,6 @@ mod tests {
         assert_eq!(init["result"]["serverInfo"]["name"], "cuefx");
         let tools = handle_request(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))
             .expect("tools response");
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 3);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 6);
     }
 }

@@ -187,6 +187,62 @@ pub enum FxKind {
         #[serde(default = "default_half")]
         crispness: f32,
     },
+    /// Tactile single or double mouse click for screen recordings and SaaS demos.
+    MouseClick {
+        #[serde(default)]
+        double: bool,
+        #[serde(default = "default_half")]
+        crispness: f32,
+    },
+    /// Felt-tip pen or highlighter swipe across paper (great for explainers).
+    MarkerStroke {
+        #[serde(default = "default_half")]
+        brightness: f32,
+        #[serde(default = "default_half")]
+        pressure: f32,
+    },
+    /// Bright upward coin / sparkle win accent tuned to `root_hz`.
+    Coin {
+        #[serde(default = "default_chime_hz")]
+        root_hz: f32,
+        #[serde(default = "default_half")]
+        shimmer: f32,
+    },
+    /// Low cinematic double-thump suspense heartbeat synced to `bpm`.
+    Heartbeat {
+        #[serde(default = "default_heart_bpm")]
+        bpm: f32,
+        #[serde(default = "default_half")]
+        depth: f32,
+    },
+    /// Endless Shepard / Risset pitch sweep for hypnotic tension or falling drops.
+    Shepard {
+        #[serde(default = "default_true")]
+        rising: bool,
+        #[serde(default = "default_half")]
+        speed: f32,
+        #[serde(default = "default_root")]
+        root_hz: f32,
+    },
+    /// Airy metallic reverse cymbal wash cutting sharply on the final frame.
+    ReverseCymbal {
+        #[serde(default = "default_half")]
+        brightness: f32,
+    },
+    /// Camera autofocus lock or record indicator beep for vlogs.
+    CameraBeep {
+        #[serde(default = "default_beep_hz")]
+        freq_hz: f32,
+        #[serde(default)]
+        double: bool,
+    },
+    /// Quick DJ vinyl backspin / scratch accent.
+    Scratch {
+        #[serde(default = "default_half")]
+        intensity: f32,
+        #[serde(default = "default_pan_dir")]
+        direction: f32,
+    },
 }
 
 fn default_whoosh_peak() -> f32 {
@@ -239,6 +295,12 @@ fn default_zoom_end() -> f32 {
 }
 fn default_true() -> bool {
     true
+}
+fn default_heart_bpm() -> f32 {
+    72.0
+}
+fn default_beep_hz() -> f32 {
+    1980.0
 }
 
 impl Default for CuePreset {
@@ -417,6 +479,35 @@ impl CuePreset {
             }
             FxKind::Buzzer { root_hz, .. } => check("root_hz", root_hz)?,
             FxKind::PaperSwish { crispness } => check("crispness", crispness)?,
+            FxKind::MouseClick { crispness, .. } => check("crispness", crispness)?,
+            FxKind::MarkerStroke {
+                brightness,
+                pressure,
+            } => {
+                check("brightness", brightness)?;
+                check("pressure", pressure)?;
+            }
+            FxKind::Coin { root_hz, shimmer } => {
+                check("root_hz", root_hz)?;
+                check("shimmer", shimmer)?;
+            }
+            FxKind::Heartbeat { bpm, depth } => {
+                check("bpm", bpm)?;
+                check("depth", depth)?;
+            }
+            FxKind::Shepard { speed, root_hz, .. } => {
+                check("speed", speed)?;
+                check("root_hz", root_hz)?;
+            }
+            FxKind::ReverseCymbal { brightness } => check("brightness", brightness)?,
+            FxKind::CameraBeep { freq_hz, .. } => check("freq_hz", freq_hz)?,
+            FxKind::Scratch {
+                intensity,
+                direction,
+            } => {
+                check("intensity", intensity)?;
+                check("direction", direction)?;
+            }
         }
         Ok(())
     }

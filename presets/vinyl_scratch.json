@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "name": "Vinyl Scratch Cut",
+  "description": "Snappy DJ forward-back scratch accent for comedic or fast transitions.",
+  "seed": 2508,
+  "duration_ms": 340.0,
+  "peak_db": -1.5,
+  "space": 0.1,
+  "fx": {
+    "type": "scratch",
+    "intensity": 0.65,
+    "direction": -1.0
+  }
+}

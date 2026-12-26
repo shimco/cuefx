@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "name": "Marker Highlighter Stroke",
+  "description": "Felt-tip pen swipe across paper for explainer videos and text highlights.",
+  "seed": 1902,
+  "duration_ms": 480.0,
+  "peak_db": -2.0,
+  "space": 0.08,
+  "fx": {
+    "type": "marker_stroke",
+    "brightness": 0.55,
+    "pressure": 0.6
+  }
+}

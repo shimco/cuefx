@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "name": "Mouse Double Click",
+  "description": "Tactile mechanical double mouse click for screen recordings and SaaS demos.",
+  "seed": 1801,
+  "duration_ms": 220.0,
+  "peak_db": -2.0,
+  "space": 0.05,
+  "fx": {
+    "type": "mouse_click",
+    "double": true,
+    "crispness": 0.65
+  }
+}
